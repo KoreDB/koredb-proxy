@@ -367,6 +367,17 @@ class KuzuQueryProcessor:
         self.query_count += 1
         
         try:
+            # Print query execution prominently
+            print(f"\n{'='*60}")
+            print(f"⚡ EXECUTING QUERY #{self.query_count}:")
+            if isinstance(query, list):
+                print(f"Multiple queries ({len(query)} total)")
+                for i, q in enumerate(query):
+                    print(f"  {i+1}. {q}")
+            else:
+                print(f"Query: {query}")
+            print(f"{'='*60}\n")
+            
             logger.debug(f"Executing query #{self.query_count}")
             logger.debug(f"Query: {query[:200]}...")
             
@@ -387,6 +398,7 @@ class KuzuQueryProcessor:
                     logger.debug(f"Sub-query {i+1} returned {len(rows)} rows")
                 
                 execution_time = time.time() - start_time
+                print(f"✅ QUERY #{self.query_count} COMPLETED in {execution_time:.3f}s - {len(results)} rows returned\n")
                 logger.info(f"Multiple query execution completed in {execution_time:.3f}s, total rows: {len(results)}")
                 return results
             else:
@@ -399,6 +411,7 @@ class KuzuQueryProcessor:
                     rows.append(dict(zip(columns, row)))
                 
                 execution_time = time.time() - start_time
+                print(f"✅ QUERY #{self.query_count} COMPLETED in {execution_time:.3f}s - {len(rows)} rows returned\n")
                 logger.info(f"Single query execution completed in {execution_time:.3f}s, returned {len(rows)} rows")
                 return rows
                 
@@ -850,6 +863,15 @@ def create_app(query_processor: KuzuQueryProcessor) -> FastAPI:
             
             # Record query for debugging
             crash_tracker.record_query(query, params)
+            
+            # Print query prominently to console
+            print(f"\n{'='*80}")
+            print(f"🔍 QUERY RECEIVED (Request {request_id}):")
+            print(f"Database: {name}")
+            print(f"Query: {query}")
+            if params:
+                print(f"Params: {params}")
+            print(f"{'='*80}\n")
             
             logger.info(f"Request {request_id}: kuzu: {query[:100]}..., database: {name}")
             logger.debug(f"Request {request_id}: Full query: {query}")
