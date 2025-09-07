@@ -135,8 +135,8 @@ The server can be configured by modifying the constants in `kuzu_neo4j_server.py
 # Constants
 MAX_QUERY_RESULTS = 20000
 QUERY_TIMEOUT = 60000
-KUZU_VERSION = "0.10.0"
-KUZU_STORAGE_VERSION = "0.10.0"
+KUZU_VERSION = "0.11.2"
+KUZU_STORAGE_VERSION = "0.11.2"
 ```
 
 ## Database Storage
