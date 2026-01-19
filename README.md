@@ -1,3 +1,5 @@
+# EXPERIMENTAL: This is a work in progress and is not ready for production use.
+
 # Kuzu Neo4j-Compatible API Server
 
 A Python implementation of an API server that can service Kuzu as if it's Neo4j, based on the existing Node.js database proxy codebase.
