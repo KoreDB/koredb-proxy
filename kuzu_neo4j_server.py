@@ -443,14 +443,15 @@ class KuzuQueryProcessor:
             # Initialize schema structure matching Node.js format
             schema = {
                 "categories": {},
-                "relationships": {}
+                "relationships": {},
+                "relTableMap": {}
             }
-            
+
             # First pass: create basic structure
             for table in tables:
                 table_name = table.get("name", "")
                 table_type = table.get("type", "")
-                
+
                 if table_type == "NODE":
                     schema["categories"][table_name] = {
                         "name": table_name,
@@ -458,39 +459,47 @@ class KuzuQueryProcessor:
                         "keys": {}
                     }
                 elif table_type == "REL":
-                    schema["relationships"][table_name] = {
+                    schema["relTableMap"][table_name] = {
                         "name": table_name,
                         "props": {},
                         "keys": {}
                     }
             
-            logger.debug(f"Schema structure created: {len(schema['categories'])} categories, {len(schema['relationships'])} relationships")
-            
-            # Second pass: get relationship endpoints
-            if schema["relationships"]:
+            logger.debug(f"Schema structure created: {len(schema['categories'])} categories, {len(schema['relTableMap'])} rel tables")
+
+            # Second pass: get relationship endpoints (support same rel with different source and target)
+            if schema["relTableMap"]:
                 rel_cyphers = []
-                for rel_name in schema["relationships"].keys():
+                for rel_name in schema["relTableMap"].keys():
                     rel_cyphers.append(f'CALL SHOW_CONNECTION("{rel_name}") RETURN `source table name` as source, `destination table name` as target, "{rel_name}" as type')
-                
+
                 if rel_cyphers:
                     rel_query = " UNION ".join(rel_cyphers)
                     logger.debug(f"Executing relationship connection query: {rel_query[:200]}...")
                     rel_result = self.connection.execute(rel_query)
                     rel_columns = rel_result.get_column_names()
-                    
+
                     while rel_result.has_next():
                         row = rel_result.get_next()
                         rel_data = dict(zip(rel_columns, row))
+                        source = rel_data.get("source", "")
+                        target = rel_data.get("target", "")
                         rel_type = rel_data.get("type", "")
-                        if rel_type in schema["relationships"]:
-                            schema["relationships"][rel_type]["startCategory"] = rel_data.get("source", "")
-                            schema["relationships"][rel_type]["endCategory"] = rel_data.get("target", "")
+                        rel_id = f"{source}_{rel_type}_{target}"
+                        if rel_id not in schema["relationships"]:
+                            schema["relationships"][rel_id] = {
+                                "name": rel_type,
+                                "props": {},
+                                "keys": {},
+                                "startCategory": source,
+                                "endCategory": target,
+                            }
             
             # Third pass: get table properties and keys
-            if schema["categories"] or schema["relationships"]:
+            if schema["categories"] or schema["relTableMap"]:
                 # Build UNION query for all table info
                 table_queries = []
-                
+
                 # Node table queries
                 for node_name in schema["categories"].keys():
                     table_queries.append(f'''
@@ -498,41 +507,41 @@ CALL TABLE_INFO("{node_name}")
 YIELD `property id` as id, name as name, type as type, `default expression` as defaultValue, `primary key` as isKey
 RETURN name, type, isKey, "{node_name}" as tableName
 LIMIT 2000''')
-                
-                # Relationship table queries
-                for rel_name in schema["relationships"].keys():
+
+                # Relationship table queries (use relTableMap, not relationships)
+                for rel_name in schema["relTableMap"].keys():
                     table_queries.append(f'''
 CALL TABLE_INFO("{rel_name}")
 YIELD `property id` as id, name as name, type as type, `default expression` as defaultValue, storage_direction as direction
 RETURN name, type, false as isKey, "{rel_name}" as tableName
 LIMIT 2000''')
-                
+
                 if table_queries:
                     table_query = "\nUNION\n".join(table_queries)
                     logger.debug(f"Executing table info query: {table_query[:200]}...")
                     table_result = self.connection.execute(table_query)
                     table_columns = table_result.get_column_names()
-                    
+
                     while table_result.has_next():
                         row = table_result.get_next()
                         table_data = dict(zip(table_columns, row))
-                        
+
                         table_name = table_data.get("tableName", "")
                         prop_name = table_data.get("name", "")
                         prop_type = table_data.get("type", "")
                         is_key = table_data.get("isKey", False)
-                        
-                        # Find the table in either categories or relationships
+
+                        # Find the table in categories or relTableMap
                         if table_name in schema["categories"]:
                             category = schema["categories"][table_name]
                             category["props"][prop_name] = prop_type
                             if is_key:
                                 category["keys"][prop_name] = prop_type
-                        elif table_name in schema["relationships"]:
-                            relationship = schema["relationships"][table_name]
-                            relationship["props"][prop_name] = prop_type
+                        elif table_name in schema["relTableMap"]:
+                            rel_table = schema["relTableMap"][table_name]
+                            rel_table["props"][prop_name] = prop_type
                             if is_key:
-                                relationship["keys"][prop_name] = prop_type
+                                rel_table["keys"][prop_name] = prop_type
             
             # Fourth pass: convert to Node.js format (separate props from propsTypes)
             for cat_name in schema["categories"]:
@@ -541,14 +550,20 @@ LIMIT 2000''')
                 category["keysTypes"] = category["keys"].copy()
                 category["props"] = list(category["props"].keys())
                 category["keys"] = list(category["keys"].keys())
+
+            # Sync props/keys from relTableMap into schema.relationships
+            for rel_id in schema["relationships"]:
+                rel = schema["relationships"][rel_id]
+                rel_table = schema["relTableMap"].get(rel["name"])
+                if rel_table:
+                    rel["propsTypes"] = rel_table["props"].copy()
+                    rel["keysTypes"] = rel_table["keys"].copy()
+                    rel["props"] = list(rel_table["props"].keys())
+                    rel["keys"] = list(rel_table["keys"].keys())
             
-            for rel_name in schema["relationships"]:
-                relationship = schema["relationships"][rel_name]
-                relationship["propsTypes"] = relationship["props"].copy()
-                relationship["keysTypes"] = relationship["keys"].copy()
-                relationship["props"] = list(relationship["props"].keys())
-                relationship["keys"] = list(relationship["keys"].keys())
-            
+            # Remove temp relTableMap before output
+            del schema["relTableMap"]
+
             # Wrap in database name like Node.js does
             schema_data = {"testdb": schema}
             
