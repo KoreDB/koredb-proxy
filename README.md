@@ -42,29 +42,20 @@ to advertise a reverse proxy endpoint.
 
 | Method and path | Request and response |
 | --- | --- |
-| `GET /` | Server status, engine version, storage version, and access mode |
-| `GET /schema` | `nodeTables` and `relTables`, with primary keys and relationship connectivity |
+| `GET /schema` | [`nodeTables` and `relTables`](#schema-response), with primary keys and relationship connectivity |
 | `POST /cypher` | Send `{"query": "...", "params": {...}}`. A single statement returns `rows`, `dataTypes`, `isSchemaChanged`, and `isMultiStatement`. A batch returns an ordered `results` array. Query failures return HTTP 400 with `{"error": "..."}`. |
+| `GET /` | Server status, engine version, storage version, and access mode |
 | `GET /health` | Process readiness endpoint available without a token |
-
-### Server status and health
-
-`GET /` returns the engine version, file format version, and access mode.
-
-```json
-{"status": "ok", "version": "0.11.3", "storageVersion": 39, "mode": "READ_WRITE"}
-```
-
-`GET /health` returns a readiness response with a UTC timestamp.
-
-```json
-{"status": "healthy", "database": "connected", "timestamp": "2026-11-28T08:00:00+00:00"}
-```
 
 ### Schema response
 
-`GET /schema` returns node tables with primary-key flags and relationship tables
-with every source and destination pair.
+```powershell
+$headers = @{ Authorization = 'Bearer local-dev-token' }
+Invoke-RestMethod 'http://127.0.0.1:2899/schema' -Headers $headers |
+  ConvertTo-Json -Depth 10
+```
+
+Example response after [loading the sample graph](#run-an-etl-example).
 
 ```json
 {
@@ -92,6 +83,8 @@ with every source and destination pair.
   ]
 }
 ```
+
+An empty database returns `{"nodeTables": [], "relTables": []}`.
 
 ### Query request and responses
 
@@ -161,6 +154,20 @@ data and import it into the destination engine through Cypher or its native load
 Use a primary key for each node table and declare the endpoint labels of each
 relationship table so GraphXR can pull and expand the graph.
 
+### Server status and health
+
+`GET /` returns the engine version, file format version, and access mode.
+
+```json
+{"status": "ok", "version": "0.11.3", "storageVersion": 39, "mode": "READ_WRITE"}
+```
+
+`GET /health` returns a readiness response with a UTC timestamp.
+
+```json
+{"status": "healthy", "database": "connected", "timestamp": "2026-11-28T08:00:00+00:00"}
+```
+
 ## Run an ETL example
 
 ```powershell
@@ -226,7 +233,20 @@ A graph query uses the same envelope with a graph payload and string IDs.
 }
 ```
 
-Send `{"query": "CALL SCHEMA"}` to read schema metadata in the legacy format.
+A legacy query error uses HTTP 200 with application status `1`.
+
+```json
+{"status": 1, "message": "query parameter is required.", "data": null}
+```
+
+### Legacy schema response
+
+```powershell
+$headers = @{ Authorization = 'Bearer local-dev-token' }
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:2899/kuzudb/default' `
+  -Headers $headers -ContentType 'application/json' -Body '{"query":"CALL SCHEMA"}' |
+  ConvertTo-Json -Depth 10
+```
 
 ```json
 {
@@ -257,12 +277,6 @@ Send `{"query": "CALL SCHEMA"}` to read schema metadata in the legacy format.
     }
   }
 }
-```
-
-A legacy query error uses HTTP 200 with application status `1`.
-
-```json
-{"status": 1, "message": "query parameter is required.", "data": null}
 ```
 
 ## Load multiple databases
