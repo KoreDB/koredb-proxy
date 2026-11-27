@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Generate SSL Certificates for Kuzu Python API Server
-# This script creates self-signed certificates for development/testing
+# This script creates self-signed certificates for local development.
 
 set -e
 
@@ -18,6 +18,7 @@ STATE="California"
 CITY="San Francisco"
 ORGANIZATION="Development"
 COMMON_NAME="localhost"
+SUBJECT_ALT_NAME=""
 
 # Colors for output
 RED='\033[0;31m'
@@ -55,7 +56,8 @@ show_usage() {
     echo "  -C, --city CITY           City (default: San Francisco)"
     echo "  -o, --org ORGANIZATION    Organization name (default: Development)"
     echo "  -n, --name COMMON_NAME    Common name (default: localhost)"
-    echo "  -o, --output DIR          Output directory (default: ssl)"
+    echo "  --san ENTRIES             Certificate subject alternative names"
+    echo "  --output DIR              Output directory (default: ssl)"
     echo "  -h, --help                Show this help message"
     echo ""
     echo "Examples:"
@@ -95,7 +97,11 @@ while [[ $# -gt 0 ]]; do
             COMMON_NAME="$2"
             shift 2
             ;;
-        -o|--output)
+        --san)
+            SUBJECT_ALT_NAME="$2"
+            shift 2
+            ;;
+        --output)
             CERT_DIR="$2"
             shift 2
             ;;
@@ -117,28 +123,47 @@ if ! command -v openssl &> /dev/null; then
     exit 1
 fi
 
+if [[ -z "$SUBJECT_ALT_NAME" ]]; then
+    if [[ "$COMMON_NAME" == "localhost" ]]; then
+        SUBJECT_ALT_NAME="DNS:localhost,IP:127.0.0.1,IP:::1"
+    elif [[ "$COMMON_NAME" == *:* || "$COMMON_NAME" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+        SUBJECT_ALT_NAME="IP:$COMMON_NAME"
+    else
+        SUBJECT_ALT_NAME="DNS:$COMMON_NAME"
+    fi
+fi
+
 # Create certificate directory
 print_status "Creating certificate directory: $CERT_DIR"
 mkdir -p "$CERT_DIR"
+umask 077
+TLS_STAGE="$CERT_DIR/.tls-generation"
+if ! mkdir "$TLS_STAGE"; then
+    print_error "Choose a new output directory or wait for certificate generation to complete."
+    exit 1
+fi
+trap 'rm -f -- "$TLS_STAGE/$KEY_FILE" "$TLS_STAGE/$CERT_FILE"; rmdir -- "$TLS_STAGE"' EXIT
+if [[ -e "$CERT_DIR/$KEY_FILE" || -L "$CERT_DIR/$KEY_FILE" || -e "$CERT_DIR/$CERT_FILE" || -L "$CERT_DIR/$CERT_FILE" ]]; then
+    print_error "Choose a new output directory. A certificate or key already exists in $CERT_DIR"
+    exit 1
+fi
 
 # Generate private key
 print_status "Generating RSA private key (${KEY_SIZE} bits)..."
-openssl genrsa -out "$CERT_DIR/$KEY_FILE" "$KEY_SIZE"
-print_success "Private key generated: $CERT_DIR/$KEY_FILE"
+openssl genrsa -out "$TLS_STAGE/$KEY_FILE" "$KEY_SIZE"
 
 # Generate self-signed certificate
 print_status "Generating self-signed certificate..."
-openssl req -new -x509 -key "$CERT_DIR/$KEY_FILE" -out "$CERT_DIR/$CERT_FILE" \
+openssl req -new -x509 -key "$TLS_STAGE/$KEY_FILE" -out "$TLS_STAGE/$CERT_FILE" \
     -days "$DAYS" \
+    -addext "subjectAltName=$SUBJECT_ALT_NAME" \
     -subj "/C=$COUNTRY/ST=$STATE/L=$CITY/O=$ORGANIZATION/CN=$COMMON_NAME"
 
+chmod 600 "$TLS_STAGE/$KEY_FILE"
+chmod 644 "$TLS_STAGE/$CERT_FILE"
+openssl x509 -in "$TLS_STAGE/$CERT_FILE" -noout
+mv -- "$TLS_STAGE/$KEY_FILE" "$TLS_STAGE/$CERT_FILE" "$CERT_DIR"
 print_success "Certificate generated: $CERT_DIR/$CERT_FILE"
-
-# Set proper permissions
-print_status "Setting file permissions..."
-chmod 600 "$CERT_DIR/$KEY_FILE"
-chmod 644 "$CERT_DIR/$CERT_FILE"
-print_success "File permissions set"
 
 # Display certificate information
 print_status "Certificate details:"
@@ -149,15 +174,6 @@ echo "  Valid for: $DAYS days"
 echo "  Key size: $KEY_SIZE bits"
 echo ""
 
-# Verify certificate
-print_status "Verifying certificate..."
-if openssl x509 -in "$CERT_DIR/$CERT_FILE" -text -noout &> /dev/null; then
-    print_success "Certificate verification passed"
-else
-    print_error "Certificate verification failed"
-    exit 1
-fi
-
 # Show certificate expiration
 print_status "Certificate expiration:"
 openssl x509 -in "$CERT_DIR/$CERT_FILE" -noout -dates
@@ -166,11 +182,9 @@ echo ""
 print_success "SSL certificates generated successfully!"
 echo ""
 echo "To start the Kuzu API server with HTTPS:"
-echo "  python kuzu_neo4j_server.py ./your_database --ssl-cert $CERT_DIR/$CERT_FILE --ssl-key $CERT_DIR/$KEY_FILE"
+echo "  uv run python kuzu_proxy.py --ssl-cert '$CERT_DIR/$CERT_FILE' --ssl-key '$CERT_DIR/$KEY_FILE'"
 echo ""
 echo "To test the HTTPS endpoint:"
-echo "  curl -k -X POST https://localhost:8443/kuzudb/testdb \\"
-echo "    -H \"Content-Type: application/json\" \\"
-echo "    -d '{\"query\": \"CALL schema\"}'"
+echo "  curl --cacert '$CERT_DIR/$CERT_FILE' https://localhost:8443/health"
 echo ""
-print_warning "Note: Self-signed certificates are for development only. Use proper certificates for production." 
+print_warning "Use a trusted server certificate for remote deployment."

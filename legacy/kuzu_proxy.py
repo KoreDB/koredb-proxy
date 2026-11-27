@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
+# Deprecated legacy server. See legacy/README.md for its archived setup.
 """
-Kuzu Neo4j-Compatible API Server
+Kuzu Legacy Proxy
 
-This is a Python implementation of an API server that can service Kuzu as if it's Neo4j,
-based on the existing Node.js database proxy codebase.
+This Python server exposes Kuzu through the legacy protocol from the Node.js database proxy.
 
-Usage: python kuzu_neo4j_server.py <path_to_kuzu_db>
+Usage: python kuzu_proxy.py <path_to_kuzu_db>
 """
 
 import os
@@ -165,8 +165,6 @@ crash_tracker = CrashTracker()
 # Constants
 MAX_QUERY_RESULTS = 20000
 QUERY_TIMEOUT = 60000
-KUZU_VERSION = "0.11.2"
-KUZU_STORAGE_VERSION = "0.11.2"
 
 # Data Models
 class QueryRequest(BaseModel):
@@ -201,7 +199,7 @@ class QueryResult:
     summary: Dict[str, Any]
 
 class KuzuQueryProcessor:
-    """Processes Kuzu queries and converts results to Neo4j-compatible format"""
+    """Processes Kuzu queries and converts results to the legacy proxy format"""
     
     def __init__(self, db_path: str):
         self.db_path = db_path
@@ -584,7 +582,7 @@ LIMIT 2000''')
             }
     
     def convert_cypher_result_to_graph(self, results: List[Dict[str, Any]]) -> QueryResult:
-        """Convert Kuzu query results to Neo4j-compatible graph format"""
+        """Convert Kuzu query results to legacy graph format"""
         try:
             logger.debug(f"Converting {len(results)} results to graph format")
             start_time = time.time()
@@ -708,13 +706,8 @@ LIMIT 2000''')
         }
     
     def _get_kuzu_summary(self) -> Dict[str, Any]:
-        """Get Kuzu summary information"""
-        # Create summary information
-        summary = {
-            "version": KUZU_VERSION,
-            "storageVersion": KUZU_STORAGE_VERSION
-        }
-        return summary
+        """Report the engine release in both legacy version fields."""
+        return {"version": kuzu.__version__, "storageVersion": kuzu.__version__}
     
     def get_stats(self) -> dict:
         """Get query processor statistics"""
@@ -731,9 +724,9 @@ LIMIT 2000''')
 def print_usage():
     """Print usage information"""
     print("""
-Kuzu Neo4j-Compatible API Server
+Kuzu Legacy Proxy
 
-Usage: python kuzu_neo4j_server.py <path_to_kuzu_db> [options]
+Usage: python kuzu_proxy.py <path_to_kuzu_db> [options]
 
 Arguments:
   path_to_kuzu_db    Path to the Kuzu database directory
@@ -748,25 +741,25 @@ Options:
 
 Examples:
   # HTTP server
-  python kuzu_neo4j_server.py /data/kuzu/my_database
-  python kuzu_neo4j_server.py ./my_kuzu_db --port 3000
+  python kuzu_proxy.py /data/kuzu/my_database
+  python kuzu_proxy.py ./my_kuzu_db --port 3000
 
   # HTTPS server with SSL certificates
-  python kuzu_neo4j_server.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem
-  python kuzu_neo4j_server.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem --port 8443
+  python kuzu_proxy.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem
+  python kuzu_proxy.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem --port 8443
 
   # HTTPS with encrypted private key
-  python kuzu_neo4j_server.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem --ssl-password mypassword
+  python kuzu_proxy.py ./my_kuzu_db --ssl-cert cert.pem --ssl-key key.pem --ssl-password mypassword
 
   # Debug mode
-  python kuzu_neo4j_server.py ./my_kuzu_db --debug
+  python kuzu_proxy.py ./my_kuzu_db --debug
 """)
 
 def parse_arguments():
     """Parse command line arguments"""
     import argparse
     
-    parser = argparse.ArgumentParser(description="Kuzu Neo4j-Compatible API Server")
+    parser = argparse.ArgumentParser(description="Kuzu Legacy Proxy")
     parser.add_argument("db_path", help="Path to the Kuzu database directory")
     parser.add_argument("--port", type=int, default=2899, help="Port to run the server on (default: 2899)")
     parser.add_argument("--host", default="0.0.0.0", help="Host to bind to (default: 0.0.0.0)")
@@ -807,7 +800,7 @@ def create_app(query_processor: KuzuQueryProcessor) -> FastAPI:
         # Shutdown
         logger.info("FastAPI application shutting down")
     
-    app = FastAPI(title="Kuzu Neo4j-Compatible API", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Kuzu Legacy Proxy API", version="1.0.0", lifespan=lifespan)
     
     # Add CORS middleware
     app.add_middleware(
@@ -1012,7 +1005,7 @@ def main():
     port = args.port if args.port != 2899 else default_port
     
     # Run the server
-    print(f"Starting Kuzu Neo4j-Compatible API Server on {protocol}://{args.host}:{port}")
+    print(f"Starting Kuzu Legacy Proxy on {protocol}://{args.host}:{port}")
     print(f"Database: {db_path}")
     if use_ssl:
         print(f"SSL Certificate: {args.ssl_cert}")

@@ -45,6 +45,8 @@ ehthumbs.db
 Thumbs.db
 
 # Project specific
+/.local/
+.env
 logs/
 temp/
 tmp/
@@ -90,3 +92,4 @@ TEST*.xml
 *.flv
 *.mov
 *.wmv
+data/
